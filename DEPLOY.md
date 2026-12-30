@@ -1,7 +1,16 @@
 # PP电竞鼠 Web + 后端 部署文档
 
-> 适用场景：Ubuntu / Debian 云服务器（2C2G 或更高），Docker Compose 部署 `mysql + redis + server + web`，Web 容器内 Nginx 终止 HTTPS。
+> 适用场景：Ubuntu / Debian 云服务器（2C2G 或更高），Docker Compose 部署 `mysql + redis + server + web`。
 > 仓库根目录执行，域名统一为 `ppslxc.cn`，`<服务器IP>` 请替换为实际值。
+
+**HTTPS 两种部署模式，二选一：**
+
+| 模式 | 说明 | 证书位置 | 启动命令 |
+| :--- | :--- | :--- | :--- |
+| **A. 容器内终止 TLS** | `web` 容器直接占用 80/443，适合单服务 | `docker/ssl/` | `docker-compose.yml + lowmem + https.yml` |
+| **B. 宿主机 Nginx 网关（推荐）** | 宿主机 Nginx 占 80/443，`web` 只监听 `127.0.0.1:8080`，便于后续加服务 | `/opt/certs/ppslxc.cn/` | `docker-compose.yml + lowmem` |
+
+下文第 3.1 节对应模式 A，第 3.2 节对应模式 B。**选定一种后，后文所有 `$DC` 命令都使用对应模式的 DC 定义，不要混用。**
 
 ---
 
@@ -26,15 +35,16 @@
 | **域名三处一致** | 当前域名为 `https://ppslxc.cn`。`.env` 中 `WEB_BASE_URL`、`CORS_ALLOWED_ORIGINS`、`WX_PAY_NOTIFY_URL`、`WX_PAY_WEB_APP_URL`、`WX_PAY_REFUND_NOTIFY_URL` 以及证书域名必须一致（含协议）。若同时使用 `www.ppslxc.cn`，需在证书中包含该域名并统一 301 跳转到 `https://ppslxc.cn`，同时把它加入 `CORS_ALLOWED_ORIGINS` |
 | **微信支付参数** | `WX_PAY_APP_ID` 必须是已开通 H5 支付的服务号/网站应用 AppID；商户平台需配置 H5 支付域名（= `WX_PAY_WEB_APP_URL`）；回调地址必须公网 HTTPS 可达；商户证书放到 `docker/certs/` 且属主 `10001:10001`、权限 `600` |
 | **提现打款** | Web 端手机号注册用户没有微信 OpenID，审核提现时通道选「人工打款」；若要用「商家转账」，需配置 `WX_PAY_TRANSFER_SCENE_ID` 且用户有真实 OpenID |
-| **HTTPS 证书** | `fullchain.pem` 必须包含中间证书；`privkey.pem` 权限 `600`；安全组/防火墙放行 80、443 |
+| **HTTPS 证书** | 按所选模式放置：模式 A 放 `docker/ssl/`，模式 B 放 `/opt/certs/ppslxc.cn/`；`fullchain.pem` 必须包含中间证书；`privkey.pem` 权限 `600`；安全组/防火墙放行 80、443（Ubuntu 若启用 ufw 需 `sudo ufw allow 'Nginx Full'`） |
 | **2C2G 内存** | 必须加 2G swap，先 `build` 再 `up -d`（不要 `up -d --build`），并使用 `docker-compose.lowmem.yml` |
-| **宿主机 80/443 占用** | 若已有宿主机 Nginx，改用 `WEB_HTTP_PORT=8080` 纯 HTTP 启动，由宿主机 Nginx 反代并传 `X-Forwarded-Proto/Port/Host`，不要叠加 `docker-compose.https.yml` |
+| **宿主机 80/443 占用** | 若已有/计划用宿主机 Nginx，按 **3.2 统一入口网关** 部署：`.env` 设 `WEB_BIND_IP=127.0.0.1`、`WEB_HTTP_PORT=8080`，不要叠加 `docker-compose.https.yml` |
 
 ### 1.3 已知限制（上线后留意，不阻塞部署）
 
 - **退款结果以同步应答为准**：发起退款返回 `SUCCESS` 或 `PROCESSING` 即把订单标记为已退款并冲正流水；若微信后续异步通知退款失败，只会在日志中告警，需要人工到商户平台核对处理。
 - **SSE token 在 URL 查询串**：已关闭该路径访问日志；如外层还有其它代理/CDN，需同样关闭查询串日志或改用短时票据。
 - **登录限流**：同一手机号 15 分钟内连续输错 5 次会锁定；测试时若被锁，用 8.6 的命令清理 `auth:login:*`。
+- **微信支付公钥模式未适配**：当前依赖 WxJava 4.6.0 只支持「平台证书」验签。若商户平台「账户中心 → API安全」只有「微信支付公钥」而没有平台证书（新商户默认如此），支付回调会验签失败，需要升级 SDK 并增加公钥配置后再部署。
 
 ---
 
@@ -75,6 +85,13 @@ sudo docker pull redis:7-alpine   # 验证能拉取
 
 云厂商安全组放行入站 TCP 80、443（SSH 22 保持放行）。
 
+域名与备案：
+
+- 在域名解析（阿里云云解析）为 `ppslxc.cn` 添加 A 记录指向服务器公网 IP，并确认 `ping ppslxc.cn` / `dig +short ppslxc.cn` 返回该 IP
+- 服务器在中国内地时域名必须已完成 ICP 备案，否则 80/443 会被云厂商拦截
+- 微信 H5 支付要求支付域名已备案，并在商户平台「产品中心 → 开发配置 → H5支付」添加 `ppslxc.cn`
+- 使用云服务器时确认服务器可出网访问 `api.mch.weixin.qq.com`（下单、退款、平台证书下载需要），且系统时间已同步（`timedatectl`）
+
 ---
 
 ## 三、获取代码与准备配置
@@ -96,6 +113,9 @@ MYSQL_ROOT_PASSWORD=<强密码>
 MYSQL_PASSWORD=<强密码>
 REDIS_PASSWORD=<强密码>
 
+# 模式 A（容器内终止 TLS）: WEB_BIND_IP=0.0.0.0 / WEB_HTTP_PORT=80 / WEB_HTTPS_PORT=443
+# 模式 B（宿主机 Nginx 网关）: WEB_BIND_IP=127.0.0.1 / WEB_HTTP_PORT=8080（WEB_HTTPS_PORT 不用）
+WEB_BIND_IP=0.0.0.0
 WEB_HTTP_PORT=80
 WEB_HTTPS_PORT=443
 
@@ -128,7 +148,8 @@ WX_PAY_TRANSFER_SCENE_ID=
 注意：密码含 `$` 要写成 `$$`；含 `#` 或空格要用引号包住。
 
 ```bash
-# 2. HTTPS 证书
+# 2. HTTPS 证书（模式 A 放 docker/ssl；模式 B 放 /opt/certs/ppslxc.cn，见 3.2）
+#    模式 A:
 mkdir -p docker/ssl
 cp /path/to/fullchain.pem docker/ssl/fullchain.pem
 cp /path/to/privkey.pem   docker/ssl/privkey.pem
@@ -141,15 +162,19 @@ sudo chown 10001:10001 docker/certs/*.pem
 chmod 600 docker/certs/*.pem
 ```
 
-定义后续命令使用的变量：
+定义后续命令使用的变量（按所选模式二选一）：
 
 ```bash
+# 模式 A：容器内终止 TLS
 DC="sudo docker compose -f docker-compose.yml -f docker-compose.lowmem.yml -f docker-compose.https.yml"
+
+# 模式 B：宿主机 Nginx 网关（推荐）
+# DC="sudo docker compose -f docker-compose.yml -f docker-compose.lowmem.yml"
 ```
 
 ---
 
-### 3.1 HTTPS 证书部署（阿里云免费证书 / 自动续期）
+### 3.1 模式 A：容器内终止 TLS（单服务，证书放 `docker/ssl/`）
 
 **A. 部署阿里云免费证书（90 天）**
 
@@ -219,7 +244,7 @@ acme.sh --install-cert -d ppslxc.cn --ecc \
 - AccessKey 会保存在 `/root/.acme.sh/account.conf`（仅 root 可读），不要提交到仓库；怀疑泄露时在阿里云轮换 AccessKey。
 - 若域名 DNS 不在阿里云，改用对应服务商的 acme.sh DNS 插件（如 `dns_dp`、`dns_cf`）或把 DNS 托管迁到阿里云云解析。
 
-### 3.2 统一入口网关（宿主机 Nginx，多服务推荐）
+### 3.2 模式 B：统一入口网关（宿主机 Nginx，多服务推荐）
 
 适合后续要部署多个 HTTPS 服务（`api.ppslxc.cn`、管理后台等）。由宿主机 Nginx 独占 80/443 并终止 TLS，Web 容器只监听本机 `127.0.0.1:8080`，其他服务各自监听 `127.0.0.1:8081` 等内网端口，由宿主机 Nginx 按域名分发。**证书只维护一份，续期只 reload 宿主机 Nginx。**
 
@@ -229,6 +254,8 @@ acme.sh --install-cert -d ppslxc.cn --ecc \
 sudo apt update && sudo apt install -y nginx
 sudo systemctl enable --now nginx
 sudo rm -f /etc/nginx/sites-enabled/default
+# 如启用了 ufw
+sudo ufw allow 'Nginx Full' || true
 ```
 
 **2. 证书统一放到 `/opt/certs/ppslxc.cn/`**
@@ -239,7 +266,17 @@ sudo chown root:root /opt/certs/ppslxc.cn
 sudo chmod 750 /opt/certs/ppslxc.cn
 ```
 
-若已按 3.1 把证书装在 `docker/ssl/`，复制过去即可；使用 acme.sh 时把安装路径改到该目录，并让续期后重载宿主机 Nginx：
+若已按 3.1 把证书装在 `docker/ssl/`，复制到统一目录并设置权限：
+
+```bash
+sudo cp docker/ssl/fullchain.pem /opt/certs/ppslxc.cn/fullchain.pem
+sudo cp docker/ssl/privkey.pem   /opt/certs/ppslxc.cn/privkey.pem
+sudo chown root:root /opt/certs/ppslxc.cn/*.pem
+sudo chmod 644 /opt/certs/ppslxc.cn/fullchain.pem
+sudo chmod 600 /opt/certs/ppslxc.cn/privkey.pem
+```
+
+使用 acme.sh 时把安装路径改到该目录，并让续期后重载宿主机 Nginx：
 
 ```bash
 sudo -i
@@ -269,7 +306,11 @@ $DC build
 $DC up -d
 ```
 
+> 新开终端后需要重新定义 `DC`（见 8.1），否则会退回到带 https 覆盖文件的默认定义。
+
 此时 `ss -lntp | grep 8080` 应只看到 `127.0.0.1:8080`，公网无法直接访问 8080。
+
+> **存量数据库注意**：如果数据库是旧的、尚未执行迁移，先执行第四节迁移再完整启动，避免新后端在缺表状态下启动报错；迁移后如已启动过 server，需 `$DC restart server`。
 
 **4. 配置宿主机 Nginx 站点**
 
@@ -332,6 +373,8 @@ $DC exec -T mysql sh -c \
 ```
 
 应能看到 `chat_room`、`chat_read_state` 两张新表。若 `sys_config` 里有旧的支付配置，按 1.2 节处理。
+
+> 如果新后端已经先启动，迁移完成后执行 `$DC restart server`；或先只启动数据库 `$DC up -d mysql redis`，迁移后再 `$DC up -d`。
 
 ---
 
@@ -402,6 +445,8 @@ $DC exec -T mysql sh -c \
 $DC up -d --no-build server
 ```
 
+> 如果已按 6.3 删除了 `.env` 中的 `BOOTSTRAP_ADMIN_*`，重置前需要重新加回 `BOOTSTRAP_ADMIN_PHONE` 和 `BOOTSTRAP_ADMIN_PASSWORD`；若提示被登录限流锁定，先执行 8.6 清理 `auth:login:*`。
+
 ### 6.3 初始化完成后（必做）
 
 1. 从 `.env` 删除 `BOOTSTRAP_ADMIN_PHONE`、`BOOTSTRAP_ADMIN_PASSWORD`、`BOOTSTRAP_ADMIN_NICKNAME`；
@@ -430,7 +475,7 @@ curl -I http://ppslxc.cn/
 - [ ] 陪练师入驻：提交申请（上传截图/录音）→ 管理员审核通过 → 陪练师工作台可上线
 - [ ] 新增/编辑技能：游戏下拉选择正常，金额输入限制 2 位小数、范围 0.01–100000
 - [ ] 下单 → 支付：
-  - 先可用 `PLATFORM_PAYMENT_MODE=mock` 跑通全流程（不会真实扣款）
+  - 先可用 `PLATFORM_PAYMENT_MODE=mock` 跑通全流程（不会真实扣款）；修改 `.env` 后需 `$DC up -d --no-build server` 生效，且要确认 `sys_config` 中没有 `platform.payment-mode` 旧值覆盖（否则以数据库为准）
   - 切回 `wechat` 后用真实 1 分/小额订单测试：手机浏览器走 H5 收银台，PC 走扫码；支付后订单自动变「已付款待接单」
   - 撤单退款后，商户平台能看到退款记录，订单变「已退款」
 - [ ] 聊天：双方可收发消息；未读红点/已读数正常；断网恢复后消息自动刷新（SSE 或轮询）
@@ -443,15 +488,22 @@ curl -I http://ppslxc.cn/
 ### 8.1 常用命令
 
 ```bash
+# 按所选模式二选一：
+# 模式 A：容器内终止 TLS
 DC="sudo docker compose -f docker-compose.yml -f docker-compose.lowmem.yml -f docker-compose.https.yml"
+# 模式 B：宿主机 Nginx 网关（推荐）
+# DC="sudo docker compose -f docker-compose.yml -f docker-compose.lowmem.yml"
 
 $DC ps
 $DC logs -f server          # 后端日志
 $DC logs -f web             # Nginx 日志
 $DC restart server          # 只重启后端
-$DC exec web nginx -t       # 校验 Nginx 配置
-$DC exec web nginx -s reload
 $DC down                    # 停止（保留数据）
+
+# 模式 A 重载 Web 容器 Nginx：
+$DC exec web nginx -t && $DC exec web nginx -s reload
+# 模式 B 重载宿主机 Nginx：
+sudo nginx -t && sudo systemctl reload nginx
 ```
 
 ### 8.2 更新代码
@@ -475,11 +527,13 @@ $DC exec -T mysql sh -c \
 # 上传文件（头像、截图、音频）
 sudo docker run --rm -v game-companion_uploads:/data -v "$PWD":/backup alpine \
   tar czf /backup/uploads_$(date +%F).tar.gz -C /data .
+
+# 另请单独安全备份（不要提交到 Git）：.env、docker/certs/、docker/ssl/ 或 /opt/certs/ppslxc.cn/
 ```
 
 ### 8.4 证书续期
 
-使用 acme.sh 自动续期时无需手工操作（见 3.1 B），可随时手动触发并验证：
+使用 acme.sh 自动续期时无需手工操作（模式 A 见 3.1 B，模式 B 见 3.2 第 2 步），可随时手动触发并验证：
 
 ```bash
 sudo /root/.acme.sh/acme.sh --renew -d ppslxc.cn --ecc --force
@@ -490,10 +544,18 @@ openssl s_client -connect ppslxc.cn:443 -servername ppslxc.cn </dev/null 2>/dev/
 手动替换（阿里云免费证书 90 天到期重申后）：
 
 ```bash
+# 模式 A：证书放 docker/ssl，重载 web 容器
 cp /path/to/ppslxc.cn.pem docker/ssl/fullchain.pem
 cp /path/to/ppslxc.cn.key docker/ssl/privkey.pem
 chmod 600 docker/ssl/*.pem
 $DC exec web nginx -t && $DC exec web nginx -s reload
+
+# 模式 B：证书放 /opt/certs/ppslxc.cn，重载宿主机 Nginx
+sudo cp /path/to/ppslxc.cn.pem /opt/certs/ppslxc.cn/fullchain.pem
+sudo cp /path/to/ppslxc.cn.key /opt/certs/ppslxc.cn/privkey.pem
+sudo chmod 644 /opt/certs/ppslxc.cn/fullchain.pem
+sudo chmod 600 /opt/certs/ppslxc.cn/privkey.pem
+sudo nginx -t && sudo systemctl reload nginx
 ```
 
 ### 8.5 回滚
@@ -516,13 +578,17 @@ $DC exec redis sh -c 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning --scan --
 
 | 现象 | 原因 | 处理 |
 | :--- | :--- | :--- |
-| `curl http://127.0.0.1/api/health` 成功但浏览器 502 | 宿主机 Nginx 抢占了 80/443，或指向了别的后端 | 停掉宿主机 Nginx，或让宿主机反代到 `127.0.0.1:8080` 并正确传 `X-Forwarded-*` |
+| `curl http://127.0.0.1/api/health` 成功但浏览器 502 | 宿主机 Nginx 抢占了 80/443，或指向了别的后端 | 停掉宿主机 Nginx，或按 3.2 让宿主机反代到 `127.0.0.1:8080` 并正确传 `X-Forwarded-*` |
+| 启动报 `bind: address already in use`（80/443） | 同时使用了模式 A 和模式 B，容器与宿主机 Nginx 抢端口 | `ss -lntp \| grep -E ':(80\|443)'` 查占用；只保留一种模式，模式 B 必须停掉 https 覆盖并重载宿主机 Nginx |
+| 模式 B 下浏览器 502 / 上传地址错误 | 宿主机 Nginx 未转发到 8080，或缺少 `X-Forwarded-Proto/Port/Host` | `curl -I http://127.0.0.1:8080/` 应通；使用 `docker/host-nginx/ppslxc.cn.conf` 模板并 `nginx -t` 后 reload |
+| 浏览器报证书过期 / `ERR_CERT_DATE_INVALID` | 阿里云免费证书 90 天到期未重申，或 acme.sh 续期任务未生效 | 按 8.4 检查线上证书到期时间；`crontab -l \| grep acme`、`acme.sh --list` 确认续期任务 |
 | 注册/登录 POST 返回 403 | `CORS_ALLOWED_ORIGINS` 未包含浏览器地址栏 Origin，或代理没传 `X-Forwarded-Port/Proto` | 把实际 Origin 加入 `.env` 的 `CORS_ALLOWED_ORIGINS` 并重启 server；检查 Nginx 配置是否最新 |
 | 日志 `系统已存在管理员，跳过初始化` | 旧版引导逻辑 | 已修复；拉取新代码后按第六节处理 |
 | 登录提示密码错误 | 账号密码不匹配 / 被限流 | 按 6.2 重置；按 8.6 清限流；确认 `sys_user.status=1` |
 | `docker compose up` 卡住、SSH 断开 | 2C2G 构建时内存耗尽 | 加 swap；先 `build` 再 `up -d`；使用 lowmem 覆盖；必要时本地构建后 `docker save/load` |
 | 拉取镜像超时 | Docker Hub 不可达 | 配置 `registry-mirrors` 或 Docker 代理，见第二节 |
 | 支付报「商户号未配置」/「商户参数不完整」 | `.env` 微信参数为空，或被 `sys_config` 空值/旧值覆盖 | 检查 `.env` 与 `sys_config`，重启 server；日志确认 `WxPayService` 已加载 |
+| 支付回调验签失败 / 报「无可用的平台证书」 | 商户号是新申请的，只开通了「微信支付公钥」模式，当前 SDK 未适配 | 到商户平台「账户中心 → API安全」确认；若只有微信支付公钥，需先升级代码适配后再收款 |
 | H5 支付下单失败 | AppID 未开通 H5 支付，或 H5 域名未在商户平台配置 | 商户平台配置 H5 支付域名并确保与 `WX_PAY_WEB_APP_URL` 一致 |
 | 上传文件 404 | `uploads` 卷丢失或 Nginx 未代理 `/api/` | 检查 `docker volume ls` 与 `nginx.conf` 的 `/api/` 代理 |
 | 聊天不实时 | SSE 被中间代理缓冲 | 确认 `/api/chat/stream` 已设置 `proxy_buffering off`；前端仍有 5 秒轮询兜底 |
@@ -532,5 +598,5 @@ $DC exec redis sh -c 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning --scan --
 
 ## 十、与旧部署文档的关系
 
-- 更详细的设计说明、HTTPS 覆盖、镜像加速、离线导入、证书自动续期见 `README.md` 第 5 节。
+- 更详细的设计说明、镜像加速、离线导入见 `README.md` 第 5 节；HTTPS 证书与统一入口网关以本文 3.1 / 3.2 节为准。
 - 本文档补充了本次修复项、存量库迁移顺序、管理员找回与上线验收步骤；两者冲突时以本文档为准。
