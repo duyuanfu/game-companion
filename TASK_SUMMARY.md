@@ -272,7 +272,7 @@ game-companion/
 
 1. **【最高优先级】密钥轮换**：仓库历史提交 `5da4019` 中留有明文 AppID / AppSecret，**上线前务必在微信公众平台「开发管理 → 开发设置 → AppSecret」点击重置**，
    并同步更新 `server/src/main/resources/application-local.yml`（已 gitignore）或环境变量 `WX_MINIAPP_SECRET`；
-2. **【最高优先级】配置支付回调地址**：设置 `WX_PAY_NOTIFY_URL=https://你的域名/api/pay/notify`（需已备案的 HTTPS 域名），
+2. **【最高优先级】配置支付回调地址**：设置 `WX_PAY_NOTIFY_URL=https://ppslxc.cn/api/pay/notify`（需已备案的 HTTPS 域名），
    并在微信商户平台「JSAPI 支付 → 支付配置 → 支付回调地址」填写**完全一致**的地址；
    未配置会导致真实支付模式下 `pay_flow` 永不落盘、订单卡在待付款、陪练收不到派单通知；
 3. **申请个体工商户营业执照**：在各省政务服务 App（浙里办、爱山东、粤商通等）免费在线申办，经营范围包含“信息技术咨询服务”等，避开代练代打敏感词；

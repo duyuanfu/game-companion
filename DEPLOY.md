@@ -1,7 +1,7 @@
 # PP电竞鼠 Web + 后端 部署文档
 
 > 适用场景：Ubuntu / Debian 云服务器（2C2G 或更高），Docker Compose 部署 `mysql + redis + server + web`，Web 容器内 Nginx 终止 HTTPS。
-> 仓库根目录执行，`<域名>`、`<服务器IP>` 请替换为实际值。
+> 仓库根目录执行，域名统一为 `ppslxc.cn`，`<服务器IP>` 请替换为实际值。
 
 ---
 
@@ -23,7 +23,7 @@
 | **数据库升级** | 存量库必须先执行 `server/src/main/resources/db/migration_web_launch.sql`（新增 `chat_room`、`chat_read_state`、`message_type`、唯一索引等），否则新后端启动后聊天/下单报错。全新库由 `init_schema.sql` 自动建表，无需迁移 |
 | **数据库热配置会覆盖环境变量** | 管理员后台「热配置」写入 `sys_config` 的值优先级高于 `.env`。若旧库里存过 `platform.payment-mode=mock`，即使 `.env` 写 `wechat` 也不会真实扣款。上线前执行 `SELECT config_key, config_value FROM sys_config;` 确认，或清掉支付相关行：`DELETE FROM sys_config WHERE config_key IN ('platform.payment-mode','wx.pay.appid','wx.pay.mchid','wx.pay.apiv3key','wx.pay.key-content');` |
 | **管理员账号** | 见第五节。创建成功后务必删除 `.env` 中的 `BOOTSTRAP_ADMIN_*` 并重启后端 |
-| **域名三处一致** | `.env` 中 `WEB_BASE_URL`、`CORS_ALLOWED_ORIGINS`、`WX_PAY_NOTIFY_URL`、`WX_PAY_WEB_APP_URL`、`WX_PAY_REFUND_NOTIFY_URL` 以及证书域名必须一致（含协议）。`CORS_ALLOWED_ORIGINS` 建议显式写成 `https://<域名>`，不要保留默认占位值 |
+| **域名三处一致** | 当前域名为 `https://ppslxc.cn`。`.env` 中 `WEB_BASE_URL`、`CORS_ALLOWED_ORIGINS`、`WX_PAY_NOTIFY_URL`、`WX_PAY_WEB_APP_URL`、`WX_PAY_REFUND_NOTIFY_URL` 以及证书域名必须一致（含协议）。若同时使用 `www.ppslxc.cn`，需在证书中包含该域名并统一 301 跳转到 `https://ppslxc.cn`，同时把它加入 `CORS_ALLOWED_ORIGINS` |
 | **微信支付参数** | `WX_PAY_APP_ID` 必须是已开通 H5 支付的服务号/网站应用 AppID；商户平台需配置 H5 支付域名（= `WX_PAY_WEB_APP_URL`）；回调地址必须公网 HTTPS 可达；商户证书放到 `docker/certs/` 且属主 `10001:10001`、权限 `600` |
 | **提现打款** | Web 端手机号注册用户没有微信 OpenID，审核提现时通道选「人工打款」；若要用「商家转账」，需配置 `WX_PAY_TRANSFER_SCENE_ID` 且用户有真实 OpenID |
 | **HTTPS 证书** | `fullchain.pem` 必须包含中间证书；`privkey.pem` 权限 `600`；安全组/防火墙放行 80、443 |
@@ -104,8 +104,8 @@ NPM_REGISTRY=https://registry.npmmirror.com
 
 JAVA_OPTS="-Xms256m -Xmx512m -XX:MaxMetaspaceSize=256m -XX:+UseG1GC"
 
-WEB_BASE_URL=https://<域名>
-CORS_ALLOWED_ORIGINS=https://<域名>
+WEB_BASE_URL=https://ppslxc.cn
+CORS_ALLOWED_ORIGINS=https://ppslxc.cn
 
 PLATFORM_PAYMENT_MODE=wechat
 
@@ -119,9 +119,9 @@ WX_PAY_MCH_ID=<商户号>
 WX_PAY_API_V3_KEY=<APIv3密钥>
 WX_PAY_KEY_PATH=/opt/certs/apiclient_key.pem
 WX_PAY_CERT_PATH=/opt/certs/apiclient_cert.pem
-WX_PAY_NOTIFY_URL=https://<域名>/api/pay/notify
-WX_PAY_REFUND_NOTIFY_URL=https://<域名>/api/pay/refund-notify
-WX_PAY_WEB_APP_URL=https://<域名>
+WX_PAY_NOTIFY_URL=https://ppslxc.cn/api/pay/notify
+WX_PAY_REFUND_NOTIFY_URL=https://ppslxc.cn/api/pay/refund-notify
+WX_PAY_WEB_APP_URL=https://ppslxc.cn
 WX_PAY_TRANSFER_SCENE_ID=
 ```
 
@@ -250,7 +250,7 @@ $DC up -d --no-build server
 
 1. 从 `.env` 删除 `BOOTSTRAP_ADMIN_PHONE`、`BOOTSTRAP_ADMIN_PASSWORD`、`BOOTSTRAP_ADMIN_NICKNAME`；
 2. 重启后端：`$DC up -d --no-build server`；
-3. 用管理员账号登录 `https://<域名>/login`，确认自动跳转到 `/admin`。
+3. 用管理员账号登录 `https://ppslxc.cn/login`，确认自动跳转到 `/admin`。
 
 ---
 
@@ -258,13 +258,13 @@ $DC up -d --no-build server
 
 ```bash
 # 1. 健康检查（应返回 code=200, name=PP电竞鼠）
-curl -s https://<域名>/api/health
+curl -s https://ppslxc.cn/api/health
 
 # 2. 前端页面可打开
-curl -I https://<域名>/
+curl -I https://ppslxc.cn/
 
 # 3. HTTP 自动跳转 HTTPS
-curl -I http://<域名>/
+curl -I http://ppslxc.cn/
 ```
 
 浏览器逐项验证：

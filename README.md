@@ -676,16 +676,16 @@ $env:SPRING_PROFILES_ACTIVE = "prod"
 
 | 方式 | 操作 | 说明 |
 | :--- | :--- | :--- |
-| **A. 环境变量**（推荐） | `WX_PAY_NOTIFY_URL=https://你的域名/api/pay/notify` | 部署期固定，不受数据库误操作影响 |
+| **A. 环境变量**（推荐） | `WX_PAY_NOTIFY_URL=https://ppslxc.cn/api/pay/notify` | 部署期固定，不受数据库误操作影响 |
 | B. 管理员热配置中心 | 小程序「我的 → 连击 5 次管理员暗门 → 支付与配置」填入 | 运营期可改，误操作会立即生效 |
 
 **完整上线步骤：**
 
-1. 准备一个**已备案、已配置 HTTPS** 的正式域名（例如 `https://api.你的域名.com`）
-2. 微信公众平台 → **开发管理 → 开发设置 → 服务器域名 → request 合法域名**，加入你的域名
+1. 准备一个**已备案、已配置 HTTPS** 的正式域名（例如 `https://ppslxc.cn`）
+2. 微信公众平台 → **开发管理 → 开发设置 → 服务器域名 → request 合法域名**，加入 `ppslxc.cn`
 3. 设置环境变量：
    ```powershell
-   $env:WX_PAY_NOTIFY_URL = "https://api.你的域名.com/api/pay/notify"
+   $env:WX_PAY_NOTIFY_URL = "https://ppslxc.cn/api/pay/notify"
    ```
 4. 微信支付商户平台（[pay.weixin.qq.com](https://pay.weixin.qq.com/)）→ **产品中心 → JSAPI 支付 → 支付配置 → 支付回调地址**，填入同一地址
    > ⚠️ 此处与 `WX_PAY_NOTIFY_URL` **必须是完全一致的地址**，否则微信回调会被拒
@@ -698,7 +698,7 @@ $env:SPRING_PROFILES_ACTIVE = "prod"
        apiV3Key: "APIv3 密钥（32位）"
        keyPath: "classpath:cert/apiclient_key.pem"   # 或改用热配置中心填入私钥 PEM 文本
        certPath: "classpath:cert/apiclient_cert.pem"
-       notify-url: "https://api.你的域名.com/api/pay/notify"
+       notify-url: "https://ppslxc.cn/api/pay/notify"
        transfer-scene-id: "【商家转账到零钱】经营场景ID"
    ```
 6. 补齐**商户私钥与证书**：`server/src/main/resources/cert/` 目录下放入
@@ -867,15 +867,16 @@ MYSQL_ROOT_PASSWORD=强密码
 MYSQL_PASSWORD=强密码
 REDIS_PASSWORD=强密码
 
-WEB_BASE_URL=https://你的域名
-CORS_ALLOWED_ORIGINS=https://你的域名
+WEB_BASE_URL=https://ppslxc.cn
+CORS_ALLOWED_ORIGINS=https://ppslxc.cn
 
 PLATFORM_PAYMENT_MODE=wechat
-WX_PAY_NOTIFY_URL=https://你的域名/api/pay/notify
-WX_PAY_WEB_APP_URL=https://你的域名
+WX_PAY_NOTIFY_URL=https://ppslxc.cn/api/pay/notify
+WX_PAY_REFUND_NOTIFY_URL=https://ppslxc.cn/api/pay/refund-notify
+WX_PAY_WEB_APP_URL=https://ppslxc.cn
 ```
 
-证书域名必须与上述三个域名完全一致，否则浏览器、微信支付回调都会出问题。
+证书域名必须与上述域名完全一致（`ppslxc.cn`），否则浏览器、微信支付回调都会出问题。
 
 #### 5.3 首次部署（HTTPS）
 
@@ -892,7 +893,7 @@ docker compose -f docker-compose.yml -f docker-compose.https.yml up -d --build
 docker compose -f docker-compose.yml -f docker-compose.https.yml ps
 
 # 健康检查
-curl -s https://你的域名/api/health
+curl -s https://ppslxc.cn/api/health
 ```
 
 应返回：
@@ -934,7 +935,7 @@ curl http://127.0.0.1/api/health
 - 用 `http://IP:端口` 访问时，把该 Origin 一并加入白名单，避免 POST 被 CORS 拦截：
 
   ```bash
-  CORS_ALLOWED_ORIGINS=http://8.137.89.240:8080,https://你的域名
+  CORS_ALLOWED_ORIGINS=https://ppslxc.cn
   ```
 
   新版 web 镜像已按 `Host` 端口正确转发 `X-Forwarded-Port`，同源请求不会触发 CORS；旧镜像可通过白名单兜底。
@@ -1051,8 +1052,8 @@ Let's Encrypt 证书可用 `certbot renew` 配合 deploy hook 自动复制并 re
 ```bash
 # /etc/letsencrypt/renewal-hooks/deploy/game-companion.sh
 #!/usr/bin/env bash
-cp /etc/letsencrypt/live/你的域名/fullchain.pem /opt/game-companion/docker/ssl/fullchain.pem
-cp /etc/letsencrypt/live/你的域名/privkey.pem   /opt/game-companion/docker/ssl/privkey.pem
+cp /etc/letsencrypt/live/ppslxc.cn/fullchain.pem /opt/game-companion/docker/ssl/fullchain.pem
+cp /etc/letsencrypt/live/ppslxc.cn/privkey.pem   /opt/game-companion/docker/ssl/privkey.pem
 chmod 600 /opt/game-companion/docker/ssl/*.pem
 docker exec gc-web nginx -s reload
 ```
@@ -1326,8 +1327,8 @@ SPRING_DATA_REDIS_PORT=6379
 SPRING_DATA_REDIS_PASSWORD=Redis密码
 SPRING_DATA_REDIS_DATABASE=0
 
-WEB_BASE_URL=https://web.你的域名
-CORS_ALLOWED_ORIGINS=https://web.你的域名
+WEB_BASE_URL=https://ppslxc.cn
+CORS_ALLOWED_ORIGINS=https://ppslxc.cn
 
 PLATFORM_DEV_TOOLS_ENABLED=false
 AUTH_MOCK_LOGIN_ENABLED=false
@@ -1408,16 +1409,16 @@ sudo cp -r dist/* /var/www/pp-esports/
 ```nginx
 server {
     listen 80;
-    server_name web.你的域名;
+    server_name ppslxc.cn;
     return 301 https://$host$request_uri;
 }
 
 server {
     listen 443 ssl http2;
-    server_name web.你的域名;
+    server_name ppslxc.cn;
 
-    ssl_certificate     /etc/letsencrypt/live/web.你的域名/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/web.你的域名/privkey.pem;
+    ssl_certificate     /etc/letsencrypt/live/ppslxc.cn/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/ppslxc.cn/privkey.pem;
 
     root /var/www/pp-esports;
     index index.html;
@@ -1469,8 +1470,9 @@ WX_PAY_MCH_ID=微信支付商户号
 WX_PAY_API_V3_KEY=32位APIv3密钥
 WX_PAY_KEY_PATH=/opt/certs/apiclient_key.pem
 WX_PAY_CERT_PATH=/opt/certs/apiclient_cert.pem
-WX_PAY_NOTIFY_URL=https://web.你的域名/api/pay/notify
-WX_PAY_WEB_APP_URL=https://web.你的域名
+WX_PAY_NOTIFY_URL=https://ppslxc.cn/api/pay/notify
+WX_PAY_REFUND_NOTIFY_URL=https://ppslxc.cn/api/pay/refund-notify
+WX_PAY_WEB_APP_URL=https://ppslxc.cn
 WX_PAY_TRANSFER_SCENE_ID=商家转账场景ID
 ```
 
@@ -1481,7 +1483,7 @@ WX_PAY_TRANSFER_SCENE_ID=商家转账场景ID
 - H5 支付不能在微信内置浏览器使用
 - 退款原路退回，不是退现金；退款到账时间由微信决定
 - 当前退款仅支持业务定义的全额退款场景：待接单客户撤回、接单超时、服务超时、管理员仲裁退款
-- **上线前需补退款异步回调**：当前退款 `notify_url` 复用 `/api/pay/notify`，而该接口只解析支付通知；微信退款返回 `PROCESSING` 时，最终状态需要独立 `/pay/refund-notify` 或主动查询退款结果，否则可能出现平台已显示退款但微信仍在处理中的对账风险
+- 退款异步通知已拆分为独立接口 `POST /api/pay/refund-notify`（`WX_PAY_REFUND_NOTIFY_URL`）；业务侧仍以同步应答 `SUCCESS/PROCESSING` 作为退款受理依据，若后续通知为非成功状态会在后端日志打印告警，需要人工到商户平台核对
 
 ### 11. 上线检查与排障
 
@@ -1506,10 +1508,10 @@ WX_PAY_TRANSFER_SCENE_ID=商家转账场景ID
 journalctl -u game-companion -f
 
 # 健康检查
-curl -s https://web.你的域名/api/health
+curl -s https://ppslxc.cn/api/health
 
 # 检查 SSE（需要登录 token）
-curl -N "https://web.你的域名/api/chat/stream?token=你的token"
+curl -N "https://ppslxc.cn/api/chat/stream?token=你的token"
 
 # 检查 Nginx 配置
 sudo nginx -t && sudo systemctl reload nginx

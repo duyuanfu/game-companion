@@ -29,9 +29,9 @@ auth:
   mock-login-enabled: false
 
 app:
-  web-base-url: ${WEB_BASE_URL:https://你的Web域名}
+  web-base-url: ${WEB_BASE_URL:https://ppslxc.cn}
   cors:
-    allowed-origins: ${CORS_ALLOWED_ORIGINS:https://你的Web域名}
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:https://ppslxc.cn}
   bootstrap-admin:
     phone: ${BOOTSTRAP_ADMIN_PHONE:}
     password: ${BOOTSTRAP_ADMIN_PASSWORD:}
