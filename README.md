@@ -943,11 +943,11 @@ curl http://127.0.0.1/api/health
 如果 HTTPS 必须由**已有宿主机 Nginx** 终止（例如该 Nginx 还服务其它站点），则不要用 `docker-compose.https.yml`：
 
 ```bash
-# .env: WEB_HTTP_PORT=8080（避免与宿主机 80 冲突）
-docker compose up -d --build
+# .env: WEB_BIND_IP=127.0.0.1、WEB_HTTP_PORT=8080（只监听本机，避免与宿主机 80/443 冲突）
+docker compose -f docker-compose.yml -f docker-compose.lowmem.yml up -d --build
 ```
 
-宿主机 Nginx 关键配置：
+宿主机 Nginx 完整模板见 `docker/host-nginx/ppslxc.cn.conf`，关键配置：
 
 ```nginx
 location / {

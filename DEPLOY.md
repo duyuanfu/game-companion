@@ -219,6 +219,92 @@ acme.sh --install-cert -d ppslxc.cn --ecc \
 - AccessKey 会保存在 `/root/.acme.sh/account.conf`（仅 root 可读），不要提交到仓库；怀疑泄露时在阿里云轮换 AccessKey。
 - 若域名 DNS 不在阿里云，改用对应服务商的 acme.sh DNS 插件（如 `dns_dp`、`dns_cf`）或把 DNS 托管迁到阿里云云解析。
 
+### 3.2 统一入口网关（宿主机 Nginx，多服务推荐）
+
+适合后续要部署多个 HTTPS 服务（`api.ppslxc.cn`、管理后台等）。由宿主机 Nginx 独占 80/443 并终止 TLS，Web 容器只监听本机 `127.0.0.1:8080`，其他服务各自监听 `127.0.0.1:8081` 等内网端口，由宿主机 Nginx 按域名分发。**证书只维护一份，续期只 reload 宿主机 Nginx。**
+
+**1. 安装宿主机 Nginx 并关闭默认站点**
+
+```bash
+sudo apt update && sudo apt install -y nginx
+sudo systemctl enable --now nginx
+sudo rm -f /etc/nginx/sites-enabled/default
+```
+
+**2. 证书统一放到 `/opt/certs/ppslxc.cn/`**
+
+```bash
+sudo mkdir -p /opt/certs/ppslxc.cn
+sudo chown root:root /opt/certs/ppslxc.cn
+sudo chmod 750 /opt/certs/ppslxc.cn
+```
+
+若已按 3.1 把证书装在 `docker/ssl/`，复制过去即可；使用 acme.sh 时把安装路径改到该目录，并让续期后重载宿主机 Nginx：
+
+```bash
+sudo -i
+acme.sh --install-cert -d ppslxc.cn --ecc \
+  --key-file /opt/certs/ppslxc.cn/privkey.pem \
+  --fullchain-file /opt/certs/ppslxc.cn/fullchain.pem \
+  --reloadcmd "chmod 600 /opt/certs/ppslxc.cn/*.pem && nginx -t && systemctl reload nginx"
+```
+
+（首次申请命令同 3.1 B；如果之前已执行过 `--install-cert`，再次执行会覆盖为新的路径与 reload 命令。）
+
+**3. Web 容器改为只监听本机 8080（不再使用 HTTPS 覆盖文件）**
+
+```bash
+cd /opt/game-companion
+
+# 先停掉旧的“容器内终止 TLS”编排（保留数据卷，不要加 -v）
+sudo docker compose -f docker-compose.yml -f docker-compose.lowmem.yml -f docker-compose.https.yml down
+
+# .env 中设置
+# WEB_BIND_IP=127.0.0.1
+# WEB_HTTP_PORT=8080
+vi .env
+
+DC="sudo docker compose -f docker-compose.yml -f docker-compose.lowmem.yml"
+$DC build
+$DC up -d
+```
+
+此时 `ss -lntp | grep 8080` 应只看到 `127.0.0.1:8080`，公网无法直接访问 8080。
+
+**4. 配置宿主机 Nginx 站点**
+
+仓库已提供模板 `docker/host-nginx/ppslxc.cn.conf`：
+
+```bash
+sudo cp docker/host-nginx/ppslxc.cn.conf /etc/nginx/sites-available/ppslxc.cn.conf
+sudo ln -sf /etc/nginx/sites-available/ppslxc.cn.conf /etc/nginx/sites-enabled/ppslxc.cn.conf
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+模板要点（不要省略）：
+
+- `X-Forwarded-Proto https`、`X-Forwarded-Port 443`、`Host $http_host`：后端依赖它们生成正确的上传文件 URL 并判断同源，缺了会导致上传地址错误或 POST 403
+- `/api/chat/stream` 单独关闭 `proxy_buffering`、超时 3600s、`access_log off`
+- `client_max_body_size 25m` 与后端上传上限一致
+
+**5. 验证**
+
+```bash
+ss -lntp | grep -E ':(80|443|8080)\b'
+curl -s https://ppslxc.cn/api/health
+openssl s_client -connect ppslxc.cn:443 -servername ppslxc.cn </dev/null 2>/dev/null \
+  | openssl x509 -noout -issuer -dates
+```
+
+**6. 后续新增服务**
+
+- 新服务只监听 `127.0.0.1:<端口>`，不发布到公网
+- 在 `/etc/nginx/sites-available/` 新增 `server` 块，`proxy_pass http://127.0.0.1:<端口>`
+- 子域名证书：用 acme.sh DNS-01 追加通配符 `-d ppslxc.cn -d '*.ppslxc.cn'`，示例见模板文件底部注释
+- 证书续期后只需 reload 宿主机 Nginx，所有站点同时生效
+
+> 切换为宿主机网关后，不要再执行带 `-f docker-compose.https.yml` 的启动命令，否则 web 容器会尝试重新占用 80/443 与宿主机 Nginx 冲突。
+
 ## 四、数据库初始化与升级
 
 ### 4.1 全新服务器（数据卷为空）

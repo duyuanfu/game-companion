@@ -139,7 +139,8 @@ services:
     depends_on:
       - server
     ports:
-      - "${WEB_HTTP_PORT:-80}:80"
+      # 使用宿主机 Nginx 统一入口时设置 WEB_BIND_IP=127.0.0.1，避免 8080 暴露公网
+      - "${WEB_BIND_IP:-0.0.0.0}:${WEB_HTTP_PORT:-80}:80"
     networks:
       - backend
 
