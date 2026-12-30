@@ -46,3 +46,23 @@ export function getPlatformConfig(): Promise<PlatformConfig> {
 export function savePlatformConfig(payload: PlatformConfig): Promise<string> {
   return api.post<string>("/admin/config/save", payload);
 }
+
+export interface GameCategorySavePayload {
+  id?: number;
+  name: string;
+  icon?: string;
+  sort?: number;
+  isActive?: number;
+}
+
+export function getAdminGames(): Promise<import("@/types/api").GameCategory[]> {
+  return api.get<import("@/types/api").GameCategory[]>("/admin/game/list");
+}
+
+export function saveAdminGame(payload: GameCategorySavePayload): Promise<import("@/types/api").GameCategory> {
+  return api.post<import("@/types/api").GameCategory>("/admin/game/save", payload);
+}
+
+export function deleteAdminGame(id: number): Promise<string> {
+  return api.post<string>("/admin/game/delete", undefined, { id });
+}

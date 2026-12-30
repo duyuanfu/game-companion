@@ -111,6 +111,11 @@ const AdminSettingsPage = lazy(async () => {
   return { default: module.AdminSettingsPage };
 });
 
+const AdminGamesPage = lazy(async () => {
+  const module = await import("@/pages/admin/AdminGamesPage");
+  return { default: module.AdminGamesPage };
+});
+
 function page(node: ReactNode) {
   return <Suspense fallback={<FullPageLoading />}>{node}</Suspense>;
 }
@@ -167,6 +172,7 @@ export const routes: RouteObject[] = [
       { path: "withdrawals", element: page(<AdminWithdrawalsPage />) },
       { path: "orders", element: page(<AdminOrdersPage />) },
       { path: "notices", element: page(<AdminNoticesPage />) },
+      { path: "games", element: page(<AdminGamesPage />) },
       { path: "settings", element: page(<AdminSettingsPage />) }
     ]
   },

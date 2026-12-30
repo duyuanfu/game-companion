@@ -24,5 +24,6 @@ export const keys = {
     ["admin", "withdrawals", status ?? "all", page] as const,
   adminPendingOrders: (page: number) => ["admin", "orders", "pending", page] as const,
   adminNotices: ["admin", "notices"] as const,
-  adminConfig: ["admin", "config"] as const
+  adminConfig: ["admin", "config"] as const,
+  adminGames: ["admin", "games"] as const
 };

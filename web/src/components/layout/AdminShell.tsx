@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Bell,
   ClipboardList,
+  Gamepad2,
   LayoutDashboard,
   Settings,
   Users,
@@ -17,6 +18,7 @@ const items = [
   { to: "/admin/withdrawals", label: "提现审核", icon: Wallet },
   { to: "/admin/orders", label: "待接单订单", icon: ClipboardList },
   { to: "/admin/notices", label: "待通知", icon: Bell },
+  { to: "/admin/games", label: "游戏配置", icon: Gamepad2 },
   { to: "/admin/settings", label: "平台配置", icon: Settings }
 ];
 
