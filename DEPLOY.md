@@ -162,7 +162,7 @@ acme.sh --set-default-ca --server letsencrypt
 export Ali_Key="<RAM AccessKeyId>"
 export Ali_Secret="<RAM AccessKeySecret>"
 
-acme.sh --issue --dns dns_ali -d ppslxc.cn --keylength ec-256
+acme.sh --issue --dns dns_ali -d ppslxc.cn --keylength ec-384
 
 acme.sh --install-cert -d ppslxc.cn --ecc \
   --key-file /opt/certs/ppslxc.cn/privkey.pem \
