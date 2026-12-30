@@ -149,6 +149,76 @@ DC="sudo docker compose -f docker-compose.yml -f docker-compose.lowmem.yml -f do
 
 ---
 
+### 3.1 HTTPS 证书部署（阿里云免费证书 / 自动续期）
+
+**A. 部署阿里云免费证书（90 天）**
+
+1. 阿里云控制台 → 数字证书管理服务 → SSL证书管理 → **个人测试证书（免费版）** → 创建证书，域名填 `ppslxc.cn`，验证方式选 DNS 自动验证，签发后下载 **Nginx** 格式。
+2. 解压得到 `ppslxc.cn.pem`（完整证书链）与 `ppslxc.cn.key`（私钥），上传服务器后替换固定文件名：
+
+```bash
+cd /opt/game-companion
+cp /tmp/ppslxc.cn.pem docker/ssl/fullchain.pem
+cp /tmp/ppslxc.cn.key docker/ssl/privkey.pem
+chmod 600 docker/ssl/*.pem
+
+# 校验：证书链至少 2 段（服务器证书 + 中间证书）
+grep -c "BEGIN CERTIFICATE" docker/ssl/fullchain.pem
+openssl x509 -in docker/ssl/fullchain.pem -noout -subject -issuer -dates
+# 校验证书与私钥匹配（两条 md5 输出应一致）
+openssl x509 -in docker/ssl/fullchain.pem -noout -pubkey | openssl md5
+openssl pkey -in docker/ssl/privkey.pem -pubout | openssl md5
+```
+
+3. 启动或重载 Web 容器：
+
+```bash
+$DC up -d
+$DC exec web nginx -t && $DC exec web nginx -s reload
+```
+
+4. 验证线上实际生效的证书：
+
+```bash
+openssl s_client -connect ppslxc.cn:443 -servername ppslxc.cn </dev/null 2>/dev/null \
+  | openssl x509 -noout -subject -issuer -dates
+curl -I https://ppslxc.cn/
+```
+
+> 阿里云免费个人测试证书限制：有效期 90 天、同一实名主体每年 20 张、仅单域名、**不支持自动续期/自动托管**，到期前必须重新申请并替换文件，否则浏览器会报证书过期。付费正式证书的自动托管主要面向阿里云 CDN/SLB/OSS 等云产品，自建 Docker Nginx 仍需脚本替换，因此推荐下面的自动续期方案。
+
+**B. 一直生效（推荐）：acme.sh + Let's Encrypt + 阿里云 DNS 自动续期**
+
+前置：在阿里云 RAM 控制台创建一个子账号，授予 `AliyunDNSFullAccess`（或仅 DNS 解析增删查权限），生成 AccessKey；域名 DNS 托管在阿里云云解析。
+
+```bash
+sudo -i
+curl https://get.acme.sh | sh -s email=你的邮箱
+source ~/.bashrc
+acme.sh --set-default-ca --server letsencrypt
+
+export Ali_Key="<RAM AccessKeyId>"
+export Ali_Secret="<RAM AccessKeySecret>"
+
+# DNS-01 验证签发，不依赖 80 端口，支持自动续期
+acme.sh --issue --dns dns_ali -d ppslxc.cn --keylength ec-256
+
+# 安装到部署目录，并注册续期后自动重载容器的命令
+acme.sh --install-cert -d ppslxc.cn --ecc \
+  --key-file /opt/game-companion/docker/ssl/privkey.pem \
+  --fullchain-file /opt/game-companion/docker/ssl/fullchain.pem \
+  --reloadcmd "chmod 600 /opt/game-companion/docker/ssl/*.pem && docker exec gc-web nginx -t && docker exec gc-web nginx -s reload"
+```
+
+说明与验证：
+
+- `acme.sh` 会自动写入 root 的 crontab，每日检查，到期前自动续签并执行 `reloadcmd`（替换证书 + `nginx -t` + 热重载 `gc-web`，不中断服务）。
+- 首次执行 `--install-cert` 时 `gc-web` 容器需已运行，否则 reloadcmd 会失败；先 `$DC up -d` 再执行即可。
+- 测试续期：`acme.sh --renew -d ppslxc.cn --ecc --force`，然后再次用 `openssl s_client ... -dates` 确认到期时间已更新。
+- 查看任务：`crontab -l | grep acme.sh`、`acme.sh --list`。
+- AccessKey 会保存在 `/root/.acme.sh/account.conf`（仅 root 可读），不要提交到仓库；怀疑泄露时在阿里云轮换 AccessKey。
+- 若域名 DNS 不在阿里云，改用对应服务商的 acme.sh DNS 插件（如 `dns_dp`、`dns_cf`）或把 DNS 托管迁到阿里云云解析。
+
 ## 四、数据库初始化与升级
 
 ### 4.1 全新服务器（数据卷为空）
@@ -323,9 +393,19 @@ sudo docker run --rm -v game-companion_uploads:/data -v "$PWD":/backup alpine \
 
 ### 8.4 证书续期
 
+使用 acme.sh 自动续期时无需手工操作（见 3.1 B），可随时手动触发并验证：
+
 ```bash
-cp /path/to/new/fullchain.pem docker/ssl/fullchain.pem
-cp /path/to/new/privkey.pem   docker/ssl/privkey.pem
+sudo /root/.acme.sh/acme.sh --renew -d ppslxc.cn --ecc --force
+openssl s_client -connect ppslxc.cn:443 -servername ppslxc.cn </dev/null 2>/dev/null \
+  | openssl x509 -noout -dates
+```
+
+手动替换（阿里云免费证书 90 天到期重申后）：
+
+```bash
+cp /path/to/ppslxc.cn.pem docker/ssl/fullchain.pem
+cp /path/to/ppslxc.cn.key docker/ssl/privkey.pem
 chmod 600 docker/ssl/*.pem
 $DC exec web nginx -t && $DC exec web nginx -s reload
 ```

@@ -62,3 +62,6 @@ docker/certs/*.key
 
 # HTTPS 域名证书
 docker/ssl/*.pem
+docker/ssl/*.key
+docker/ssl/*.crt
+docker/ssl/*.p12
