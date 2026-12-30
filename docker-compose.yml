@@ -22,6 +22,8 @@ services:
       TZ: Asia/Shanghai
     volumes:
       - mysql-data:/var/lib/mysql
+      # 低内存 MySQL 配置（默认内置，适配 2C2G 服务器）
+      - ./docker/mysql/lowmem.cnf:/etc/mysql/conf.d/zz-lowmem.cnf:ro
       # 仅在数据目录为空（首次启动）时执行；脚本含 DROP TABLE，禁止用于存量库
       - ./server/src/main/resources/init_schema.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     healthcheck:

@@ -39,7 +39,7 @@ openssl pkey -in docker/ssl/privkey.pem -pubout | openssl md5
 3. 重载 Web 容器：
 
 ```bash
-DC="sudo docker compose -f docker-compose.yml -f docker-compose.lowmem.yml -f docker-compose.https.yml"
+DC="sudo docker compose -f docker-compose.yml -f docker-compose.https.yml"
 $DC up -d
 $DC exec web nginx -t && $DC exec web nginx -s reload
 ```

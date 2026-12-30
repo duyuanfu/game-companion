@@ -944,7 +944,7 @@ curl http://127.0.0.1/api/health
 
 ```bash
 # .env: WEB_BIND_IP=127.0.0.1、WEB_HTTP_PORT=8080（只监听本机，避免与宿主机 80/443 冲突）
-docker compose -f docker-compose.yml -f docker-compose.lowmem.yml up -d --build
+docker compose -f docker-compose.yml up -d --build
 ```
 
 宿主机 Nginx 完整模板见 `docker/host-nginx/ppslxc.cn.conf`，关键配置：
@@ -1185,15 +1185,15 @@ free -h
 
 ```bash
 # 先构建（此时数据库还没启动）
-sudo docker compose -f docker-compose.yml -f docker-compose.lowmem.yml build
+sudo docker compose -f docker-compose.yml build
 
 # 再启动
-sudo docker compose -f docker-compose.yml -f docker-compose.lowmem.yml up -d
+sudo docker compose -f docker-compose.yml up -d
 ```
 
-**3. 使用低内存覆盖配置**
+**3. 低内存配置已内置**
 
-`docker-compose.lowmem.yml` 会把 `docker/mysql/lowmem.cnf` 挂进 MySQL，主要调整：
+`docker-compose.yml` 默认把 `docker/mysql/lowmem.cnf` 挂进 MySQL，主要调整：
 
 - `innodb_buffer_pool_size=192M`
 - `performance_schema=OFF`（可省 100–200MB）
@@ -1220,7 +1220,7 @@ scp gc-images.tar.gz user@服务器:/tmp/
 
 # 服务器
 docker load < /tmp/gc-images.tar.gz
-sudo docker compose -f docker-compose.yml -f docker-compose.lowmem.yml up -d
+sudo docker compose -f docker-compose.yml up -d
 ```
 
 **5. 部署后检查**

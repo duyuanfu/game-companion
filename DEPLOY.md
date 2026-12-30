@@ -122,7 +122,7 @@ chmod 600 docker/certs/*.pem
 定义后续命令使用的变量：
 
 ```bash
-DC="sudo docker compose -f docker-compose.yml -f docker-compose.lowmem.yml"
+DC="sudo docker compose -f docker-compose.yml"
 ```
 
 ---
@@ -228,7 +228,7 @@ $DC exec -T mysql sh -c \
 cd /opt/game-companion
 
 # 若之前是“容器内终止 TLS”部署，先停掉旧编排（不要加 -v）
-sudo docker compose -f docker-compose.yml -f docker-compose.lowmem.yml -f docker-compose.https.yml down
+sudo docker compose -f docker-compose.yml -f docker-compose.https.yml down
 
 # 校验配置 → 先构建 → 再启动
 $DC config -q
@@ -339,5 +339,5 @@ $DC exec redis sh -c 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning --scan --
 | 支付报「商户参数不完整」 | `.env` 缺参数或被 `sys_config` 覆盖 | 检查 `.env` 与 `sys_config`，重启 server，确认日志 `WxPayService` 已加载 |
 | 支付回调验签失败/「无可用的平台证书」 | 商户号为微信支付公钥模式 | 当前代码未适配，需升级 SDK 后再收款 |
 | H5 支付下单失败 | AppID 未开通 H5 支付或域名未在商户平台配置 | 商户平台配置 `ppslxc.cn` 为 H5 支付域名 |
-| `docker compose up` 卡住/SSH 断开 | 2C2G 内存不足 | 加 swap；先 `build` 再 `up -d`；使用 lowmem 覆盖 |
+| `docker compose up` 卡住/SSH 断开 | 2C2G 内存不足 | 加 swap；先 `build` 再 `up -d`（已内置低内存 MySQL 配置与 JVM 参数） |
 | 拉取镜像超时 | Docker Hub 不可达 | 配置第二节镜像加速 |

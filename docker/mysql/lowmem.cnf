@@ -1,5 +1,4 @@
-# 2C2G 低内存配置
-# 通过 docker-compose.lowmem.yml 挂载到 /etc/mysql/conf.d/zz-lowmem.cnf
+# 2C2G 低内存 MySQL 配置，由 docker-compose.yml 默认挂载到 /etc/mysql/conf.d/zz-lowmem.cnf
 [mysqld]
 innodb_buffer_pool_size=192M
 innodb_log_buffer_size=16M
