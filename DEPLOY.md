@@ -204,12 +204,12 @@ sudo nginx -t && sudo systemctl reload nginx
 
 ```bash
 # 备份
-sudo docker compose -f docker-compose.yml exec -T mysql sh -c \
+sudo docker compose exec -T mysql sh -c \
   'exec mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --databases game_companion' \
   > backup_$(date +%F_%H%M).sql
 
 # 执行迁移（幂等，可重复执行）
-sudo docker compose -f docker-compose.yml exec -T mysql sh -c \
+sudo docker compose exec -T mysql sh -c \
   'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" game_companion' \
   < server/src/main/resources/db/migration_web_launch.sql
 ```
@@ -222,14 +222,14 @@ sudo docker compose -f docker-compose.yml exec -T mysql sh -c \
 cd /opt/game-companion
 
 # 若之前是“容器内终止 TLS”部署，先停掉旧编排（不要加 -v）
-sudo docker compose -f docker-compose.yml -f docker-compose.https.yml down
+sudo docker compose down
 
 # 校验配置 → 先构建 → 再启动
-sudo docker compose -f docker-compose.yml config -q
-sudo docker compose -f docker-compose.yml build
-sudo docker compose -f docker-compose.yml up -d
-sudo docker compose -f docker-compose.yml ps
-sudo docker compose -f docker-compose.yml logs -f server
+sudo docker compose config -q
+sudo docker compose build
+sudo docker compose up -d
+sudo docker compose ps
+sudo docker compose logs -f server
 ```
 
 启动日志应看到：
@@ -252,7 +252,7 @@ openssl s_client -connect ppslxc.cn:443 -servername ppslxc.cn </dev/null 2>/dev/
 ## 八、管理员账号
 
 ```bash
-sudo docker compose -f docker-compose.yml logs --tail=100 server | grep 管理员引导
+sudo docker compose logs --tail=100 server | grep 管理员引导
 ```
 
 新逻辑：
@@ -260,19 +260,19 @@ sudo docker compose -f docker-compose.yml logs --tail=100 server | grep 管理�
 - 手机号是普通用户（如之前误注册的 `13800000000`）→ 提升为管理员并重置为配置密码；
 - 手机号已是管理员 → 跳过，不覆盖已有密码。
 
-初始化成功后：删除 `.env` 中 `BOOTSTRAP_ADMIN_*` 三行 → `sudo docker compose -f docker-compose.yml up -d --no-build server` → 登录 `https://ppslxc.cn/login` 确认进入 `/admin`。
+初始化成功后：删除 `.env` 中 `BOOTSTRAP_ADMIN_*` 三行 → `sudo docker compose up -d --no-build server` → 登录 `https://ppslxc.cn/login` 确认进入 `/admin`。
 
 找回/重建管理员：
 
 ```bash
 # 查看管理员
-sudo docker compose -f docker-compose.yml exec -T mysql sh -c \
+sudo docker compose exec -T mysql sh -c \
   'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" game_companion -e "SELECT id,phone,nickname,role,status FROM sys_user WHERE role=9;"'
 
 # 降级后重新引导（需 .env 中有 BOOTSTRAP_ADMIN_PHONE / PASSWORD）
-sudo docker compose -f docker-compose.yml exec -T mysql sh -c \
+sudo docker compose exec -T mysql sh -c \
   'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" game_companion -e "UPDATE sys_user SET role=1 WHERE phone=13800000000;"'
-sudo docker compose -f docker-compose.yml up -d --no-build server
+sudo docker compose up -d --no-build server
 ```
 
 ---
@@ -292,18 +292,18 @@ sudo docker compose -f docker-compose.yml up -d --no-build server
 ## 十、日常运维
 
 ```bash
-sudo docker compose -f docker-compose.yml ps
-sudo docker compose -f docker-compose.yml logs -f server
-sudo docker compose -f docker-compose.yml restart server
-sudo docker compose -f docker-compose.yml down                       # 停止（保留数据）
+sudo docker compose ps
+sudo docker compose logs -f server
+sudo docker compose restart server
+sudo docker compose down                       # 停止（保留数据）
 sudo nginx -t && sudo systemctl reload nginx
 
 # 更新代码
 git pull
-sudo docker compose -f docker-compose.yml build && sudo docker compose -f docker-compose.yml up -d
+sudo docker compose build && sudo docker compose up -d
 
 # 备份 MySQL
-sudo docker compose -f docker-compose.yml exec -T mysql sh -c \
+sudo docker compose exec -T mysql sh -c \
   'exec mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction game_companion' \
   > backup_$(date +%F).sql
 
@@ -312,7 +312,7 @@ sudo docker run --rm -v game-companion_uploads:/data -v "$PWD":/backup alpine \
   tar czf /backup/uploads_$(date +%F).tar.gz -C /data .
 
 # 清理登录限流
-sudo docker compose -f docker-compose.yml exec redis sh -c 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning --scan --pattern "auth:login:*" | xargs -r redis-cli -a "$REDIS_PASSWORD" --no-auth-warning del'
+sudo docker compose exec redis sh -c 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning --scan --pattern "auth:login:*" | xargs -r redis-cli -a "$REDIS_PASSWORD" --no-auth-warning del'
 ```
 
 另请单独备份：`.env`、`docker/certs/`、`/opt/certs/ppslxc.cn/`。
@@ -323,12 +323,12 @@ sudo docker compose -f docker-compose.yml exec redis sh -c 'redis-cli -a "$REDIS
 
 | 现象 | 原因 | 处理 |
 | :--- | :--- | :--- |
-| 80/443 `bind: address already in use` | 容器内终止 TLS 的旧编排仍在运行 | 执行 `docker compose ... -f docker-compose.https.yml down`，只保留宿主机 Nginx |
-| 502 | 宿主机 Nginx 未指向 `127.0.0.1:8080` 或 web 容器未启动 | `curl -I http://127.0.0.1:8080/`、`sudo docker compose -f docker-compose.yml ps`、`sudo nginx -t` |
-| 注册/登录 403 | `CORS_ALLOWED_ORIGINS` 不含 `https://ppslxc.cn`，或代理缺 `X-Forwarded-Port/Proto` | 修改 `.env` 后 `sudo docker compose -f docker-compose.yml up -d --no-build server`，使用模板 Nginx 配置 |
+| 80/443 `bind: address already in use` | 容器内终止 TLS 的旧编排仍在运行 | 执行 `sudo docker compose down` 后只保留宿主机 Nginx |
+| 502 | 宿主机 Nginx 未指向 `127.0.0.1:8080` 或 web 容器未启动 | `curl -I http://127.0.0.1:8080/`、`sudo docker compose ps`、`sudo nginx -t` |
+| 注册/登录 403 | `CORS_ALLOWED_ORIGINS` 不含 `https://ppslxc.cn`，或代理缺 `X-Forwarded-Port/Proto` | 修改 `.env` 后 `sudo docker compose up -d --no-build server`，使用模板 Nginx 配置 |
 | 上传地址错误 | 代理未传 `X-Forwarded-*` | 使用 `docker/host-nginx/ppslxc.cn.conf` |
 | 证书过期 | 阿里云免费证书未重申 / acme.sh 未续期 | 按第四节替换；`crontab -l \| grep acme`、`acme.sh --list` |
-| `Table 'chat_room' doesn't exist` | 存量库未迁移 | 执行第六节迁移后 `sudo docker compose -f docker-compose.yml restart server` |
+| `Table 'chat_room' doesn't exist` | 存量库未迁移 | 执行第六节迁移后 `sudo docker compose restart server` |
 | 登录密码错误/被限流 | 账号密码不符或连续输错 5 次 | 按第八节重置；按第十节清理 `auth:login:*` |
 | 支付报「商户参数不完整」 | `.env` 缺参数或被 `sys_config` 覆盖 | 检查 `.env` 与 `sys_config`，重启 server，确认日志 `WxPayService` 已加载 |
 | 支付回调验签失败/「无可用的平台证书」 | 商户号为微信支付公钥模式 | 当前代码未适配，需升级 SDK 后再收款 |
