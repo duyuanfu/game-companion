@@ -39,9 +39,8 @@ openssl pkey -in docker/ssl/privkey.pem -pubout | openssl md5
 3. 重载 Web 容器：
 
 ```bash
-DC="sudo docker compose -f docker-compose.yml -f docker-compose.https.yml"
-$DC up -d
-$DC exec web nginx -t && $DC exec web nginx -s reload
+sudo docker compose -f docker-compose.yml -f docker-compose.https.yml up -d
+sudo docker compose -f docker-compose.yml -f docker-compose.https.yml exec web nginx -t && sudo docker compose -f docker-compose.yml -f docker-compose.https.yml exec web nginx -s reload
 ```
 
 阿里云免费个人测试证书有效期 90 天、每实名主体每年 20 张、仅单域名，**不支持自动续期和自动托管**，每 3 个月需手动重申并替换。

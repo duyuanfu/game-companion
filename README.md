@@ -902,15 +902,7 @@ curl -s https://ppslxc.cn/api/health
 {"code":200,"data":{"name":"PP电竞鼠 (PP Esports)"}}
 ```
 
-为减少重复参数，建议在当前 shell 定义：
-
-```bash
-DC="docker compose -f docker-compose.yml -f docker-compose.https.yml"
-$DC ps
-$DC logs -f server
-```
-
-下文命令默认使用 `$DC`；新开终端需要重新定义，否则 `docker compose up` 会以纯 HTTP 配置重建 Web 容器。
+下文命令均直接写出完整的 `docker compose -f docker-compose.yml -f docker-compose.https.yml`，不要省略 `-f docker-compose.https.yml`，否则会以纯 HTTP 配置重建 Web 容器。
 
 首次启动时 MySQL 数据卷为空，会自动执行 `server/src/main/resources/init_schema.sql` 建库建表并写入游戏品类数据。
 
@@ -973,12 +965,12 @@ location / {
 
 ```bash
 # 先备份
-$DC exec -T mysql sh -c \
+docker compose -f docker-compose.yml -f docker-compose.https.yml exec -T mysql sh -c \
   'exec mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction game_companion' \
   > backup_$(date +%F).sql
 
 # 执行迁移（脚本可重复执行，遇到重复数据会中止并提示）
-$DC exec -T mysql sh -c \
+docker compose -f docker-compose.yml -f docker-compose.https.yml exec -T mysql sh -c \
   'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" game_companion' \
   < server/src/main/resources/db/migration_web_launch.sql
 ```
@@ -992,7 +984,7 @@ cp apiclient_key.pem apiclient_cert.pem docker/certs/
 sudo chown 10001:10001 docker/certs/*.pem
 chmod 600 docker/certs/*.pem
 
-$DC restart server
+docker compose -f docker-compose.yml -f docker-compose.https.yml restart server
 ```
 
 `docker/certs` 挂载到容器内 `/opt/certs`，与 `.env` 默认路径一致。证书已加入 `.gitignore`。
@@ -1003,27 +995,27 @@ $DC restart server
 
 ```bash
 # 日志
-$DC logs -f server
-$DC logs -f web
+docker compose -f docker-compose.yml -f docker-compose.https.yml logs -f server
+docker compose -f docker-compose.yml -f docker-compose.https.yml logs -f web
 
 # 更新代码后重建
 git pull
-$DC up -d --build
+docker compose -f docker-compose.yml -f docker-compose.https.yml up -d --build
 
 # 只重启后端
-$DC restart server
+docker compose -f docker-compose.yml -f docker-compose.https.yml restart server
 
 # 停止（保留数据）
-$DC down
+docker compose -f docker-compose.yml -f docker-compose.https.yml down
 
 # 停止并删除所有数据卷（危险：会清空数据库、Redis、上传文件）
-$DC down -v
+docker compose -f docker-compose.yml -f docker-compose.https.yml down -v
 
 # 进入数据库
-$DC exec mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" game_companion'
+docker compose -f docker-compose.yml -f docker-compose.https.yml exec mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" game_companion'
 
 # 检查 Nginx 配置
-$DC exec web nginx -t
+docker compose -f docker-compose.yml -f docker-compose.https.yml exec web nginx -t
 ```
 
 数据卷：
@@ -1044,7 +1036,7 @@ $DC exec web nginx -t
 sudo cp /path/to/new/fullchain.pem docker/ssl/fullchain.pem
 sudo cp /path/to/new/privkey.pem   docker/ssl/privkey.pem
 sudo chmod 600 docker/ssl/*.pem
-$DC exec web nginx -t && $DC exec web nginx -s reload
+docker compose -f docker-compose.yml -f docker-compose.https.yml exec web nginx -t && docker compose -f docker-compose.yml -f docker-compose.https.yml exec web nginx -s reload
 ```
 
 Let's Encrypt 证书可用 `certbot renew` 配合 deploy hook 自动复制并 reload：
