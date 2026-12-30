@@ -46,6 +46,7 @@ public class AuthInterceptorConfig implements WebMvcConfigurer {
             "/health",
             // 微信支付 V3 异步回调（由微信服务器调用，请求体经官方 RSA 验签 + AES-GCM 解密校验）
             "/pay/notify",
+            "/pay/refund-notify",
             // 错误页与接口文档
             "/error",
             "/doc.html",

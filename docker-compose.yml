@@ -5,6 +5,11 @@ services:
     image: mysql:8.0
     container_name: gc-mysql
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
@@ -32,6 +37,11 @@ services:
     image: redis:7-alpine
     container_name: gc-redis
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 .env 中设置 REDIS_PASSWORD}
       TZ: Asia/Shanghai
@@ -56,6 +66,11 @@ services:
     image: game-companion/server:latest
     container_name: gc-server
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     depends_on:
       mysql:
         condition: service_healthy
@@ -97,6 +112,7 @@ services:
       WX_PAY_KEY_PATH: ${WX_PAY_KEY_PATH:-/opt/certs/apiclient_key.pem}
       WX_PAY_CERT_PATH: ${WX_PAY_CERT_PATH:-/opt/certs/apiclient_cert.pem}
       WX_PAY_NOTIFY_URL: ${WX_PAY_NOTIFY_URL:-}
+      WX_PAY_REFUND_NOTIFY_URL: ${WX_PAY_REFUND_NOTIFY_URL:-}
       WX_PAY_WEB_APP_URL: ${WX_PAY_WEB_APP_URL:-}
       WX_PAY_TRANSFER_SCENE_ID: ${WX_PAY_TRANSFER_SCENE_ID:-}
     volumes:
@@ -115,6 +131,11 @@ services:
     image: game-companion/web:latest
     container_name: gc-web
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     depends_on:
       - server
     ports:

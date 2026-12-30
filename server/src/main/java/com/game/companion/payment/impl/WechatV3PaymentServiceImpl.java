@@ -53,6 +53,13 @@ public class WechatV3PaymentServiceImpl implements PaymentService {
     private String notifyUrl;
 
     /**
+     * 退款结果异步通知地址（可选）。未配置时不向微信上送 notify_url，
+     * 避免退款通知被发送到支付回调接口。
+     */
+    @Value("${wx.pay.refund-notify-url:}")
+    private String refundNotifyUrl;
+
+    /**
      * 商家转账到零钱的场景 ID（需在微信商户平台申请「付款到零钱」经营场景）。
      */
     @Value("${wx.pay.transfer-scene-id:}")
@@ -186,11 +193,13 @@ public class WechatV3PaymentServiceImpl implements PaymentService {
                 .setOutTradeNo(orderSn)
                 .setOutRefundNo(outRefundNo)
                 .setReason(reason == null || reason.isEmpty() ? "用户申请退款" : reason)
-                .setNotifyUrl(resolveNotifyUrl(config))
                 .setAmount(new WxPayRefundV3Request.Amount()
                         .setRefund(refundAmount)
                         .setTotal(totalAmount)
                         .setCurrency("CNY"));
+        if (refundNotifyUrl != null && !refundNotifyUrl.trim().isEmpty()) {
+            request.setNotifyUrl(refundNotifyUrl.trim());
+        }
 
         WxPayRefundV3Result result;
         try {

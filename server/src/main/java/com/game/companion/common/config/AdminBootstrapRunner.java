@@ -49,18 +49,17 @@ public class AdminBootstrapRunner implements ApplicationRunner {
             return;
         }
 
-        Long adminCount = sysUserMapper.selectCount(
-                new LambdaQueryWrapper<SysUser>().eq(SysUser::getRole, 9)
-        );
-        if (adminCount != null && adminCount > 0) {
-            log.info("【管理员引导】系统已存在管理员，跳过初始化");
-            return;
-        }
-
         String normalizedPhone = phone.trim();
         SysUser existing = sysUserMapper.selectOne(
                 new LambdaQueryWrapper<SysUser>().eq(SysUser::getPhone, normalizedPhone), false
         );
+
+        // 幂等：目标手机号已经是管理员时直接跳过，避免重启时覆盖管理员后来修改过的密码
+        if (existing != null && Integer.valueOf(9).equals(existing.getRole())
+                && Integer.valueOf(1).equals(existing.getStatus())) {
+            log.info("【管理员引导】手机号 {} 已是管理员，跳过初始化", maskPhone(normalizedPhone));
+            return;
+        }
 
         if (existing != null) {
             existing.setRole(9);
@@ -68,7 +67,7 @@ public class AdminBootstrapRunner implements ApplicationRunner {
             existing.setPasswordHash(BCrypt.hashpw(password.trim(), BCrypt.gensalt()));
             existing.setUpdateTime(LocalDateTime.now());
             sysUserMapper.updateById(existing);
-            log.info("【管理员引导】已将手机号 {} 对应账号提升为管理员", maskPhone(normalizedPhone));
+            log.info("【管理员引导】已将手机号 {} 对应账号提升为管理员并重置密码", maskPhone(normalizedPhone));
             return;
         }
 

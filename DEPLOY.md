@@ -1,0 +1,370 @@
+# PP电竞鼠 Web + 后端 部署文档
+
+> 适用场景：Ubuntu / Debian 云服务器（2C2G 或更高），Docker Compose 部署 `mysql + redis + server + web`，Web 容器内 Nginx 终止 HTTPS。
+> 仓库根目录执行，`<域名>`、`<服务器IP>` 请替换为实际值。
+
+---
+
+## 一、部署前还需要处理的问题
+
+### 1.1 已在本次代码中修复（拉取最新代码即可）
+
+| 问题 | 影响 | 修复 |
+| :--- | :--- | :--- |
+| `AdminBootstrapRunner` 只要库里有任意管理员就跳过初始化 | 配置的 `BOOTSTRAP_ADMIN_PHONE` 没生效，登录提示密码错误；该手机号还能被注册成普通用户 | 改为按目标手机号幂等处理：已是管理员则跳过；存在普通账号则提升并重置密码；不存在则创建管理员 |
+| 退款请求把 `notify_url` 指向 `/api/pay/notify` | 微信退款通知被支付回调接口按支付单解析，日志报错 | 新增 `POST /api/pay/refund-notify` 验签解密并记录退款结果；新增 `WX_PAY_REFUND_NOTIFY_URL`，留空则退款不上送回调地址 |
+| `/api/chat/stream?token=...` 的 token 被 Nginx 写进访问日志 | 登录凭证泄露到日志文件 | 两个 Nginx 配置的 SSE location 增加 `access_log off` |
+| 容器日志无上限 | 2C2G 小硬盘服务器日志可能写满磁盘 | Compose 四个服务统一加 `json-file` 日志轮转（10MB × 3） |
+
+### 1.2 部署时必须人工确认的配置项
+
+| 检查项 | 说明 |
+| :--- | :--- |
+| **数据库升级** | 存量库必须先执行 `server/src/main/resources/db/migration_web_launch.sql`（新增 `chat_room`、`chat_read_state`、`message_type`、唯一索引等），否则新后端启动后聊天/下单报错。全新库由 `init_schema.sql` 自动建表，无需迁移 |
+| **数据库热配置会覆盖环境变量** | 管理员后台「热配置」写入 `sys_config` 的值优先级高于 `.env`。若旧库里存过 `platform.payment-mode=mock`，即使 `.env` 写 `wechat` 也不会真实扣款。上线前执行 `SELECT config_key, config_value FROM sys_config;` 确认，或清掉支付相关行：`DELETE FROM sys_config WHERE config_key IN ('platform.payment-mode','wx.pay.appid','wx.pay.mchid','wx.pay.apiv3key','wx.pay.key-content');` |
+| **管理员账号** | 见第五节。创建成功后务必删除 `.env` 中的 `BOOTSTRAP_ADMIN_*` 并重启后端 |
+| **域名三处一致** | `.env` 中 `WEB_BASE_URL`、`CORS_ALLOWED_ORIGINS`、`WX_PAY_NOTIFY_URL`、`WX_PAY_WEB_APP_URL`、`WX_PAY_REFUND_NOTIFY_URL` 以及证书域名必须一致（含协议）。`CORS_ALLOWED_ORIGINS` 建议显式写成 `https://<域名>`，不要保留默认占位值 |
+| **微信支付参数** | `WX_PAY_APP_ID` 必须是已开通 H5 支付的服务号/网站应用 AppID；商户平台需配置 H5 支付域名（= `WX_PAY_WEB_APP_URL`）；回调地址必须公网 HTTPS 可达；商户证书放到 `docker/certs/` 且属主 `10001:10001`、权限 `600` |
+| **提现打款** | Web 端手机号注册用户没有微信 OpenID，审核提现时通道选「人工打款」；若要用「商家转账」，需配置 `WX_PAY_TRANSFER_SCENE_ID` 且用户有真实 OpenID |
+| **HTTPS 证书** | `fullchain.pem` 必须包含中间证书；`privkey.pem` 权限 `600`；安全组/防火墙放行 80、443 |
+| **2C2G 内存** | 必须加 2G swap，先 `build` 再 `up -d`（不要 `up -d --build`），并使用 `docker-compose.lowmem.yml` |
+| **宿主机 80/443 占用** | 若已有宿主机 Nginx，改用 `WEB_HTTP_PORT=8080` 纯 HTTP 启动，由宿主机 Nginx 反代并传 `X-Forwarded-Proto/Port/Host`，不要叠加 `docker-compose.https.yml` |
+
+### 1.3 已知限制（上线后留意，不阻塞部署）
+
+- **退款结果以同步应答为准**：发起退款返回 `SUCCESS` 或 `PROCESSING` 即把订单标记为已退款并冲正流水；若微信后续异步通知退款失败，只会在日志中告警，需要人工到商户平台核对处理。
+- **SSE token 在 URL 查询串**：已关闭该路径访问日志；如外层还有其它代理/CDN，需同样关闭查询串日志或改用短时票据。
+- **登录限流**：同一手机号 15 分钟内连续输错 5 次会锁定；测试时若被锁，用 8.6 的命令清理 `auth:login:*`。
+
+---
+
+## 二、服务器准备
+
+```bash
+# 1. 安装 Docker（已安装可跳过，需 Docker 24+ 与 Compose v2）
+curl -fsSL https://get.docker.com | sudo sh
+sudo systemctl enable --now docker
+
+# 2. 2C2G 必须加 swap
+sudo fallocate -l 2G /swapfile
+sudo chmod 600 /swapfile
+sudo mkswap /swapfile
+sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+sudo sysctl -w vm.swappiness=10
+free -h
+
+# 3. 目录归属（避免 .env 权限不足）
+sudo mkdir -p /opt/game-companion
+sudo chown -R "$USER":"$USER" /opt/game-companion
+
+# 4. 国内服务器配置 Docker Hub 镜像加速（拉取超时再执行）
+sudo mkdir -p /etc/docker
+sudo tee /etc/docker/daemon.json >/dev/null <<'EOF'
+{
+  "registry-mirrors": [
+    "https://docker.1ms.run",
+    "https://docker.m.daocloud.io",
+    "https://dockerproxy.net"
+  ]
+}
+EOF
+sudo systemctl daemon-reload && sudo systemctl restart docker
+sudo docker pull redis:7-alpine   # 验证能拉取
+```
+
+云厂商安全组放行入站 TCP 80、443（SSH 22 保持放行）。
+
+---
+
+## 三、获取代码与准备配置
+
+```bash
+cd /opt/game-companion
+git clone https://github.com/<你的仓库>.git .    # 已有仓库则 git pull
+
+# 1. 环境变量
+cp .env.docker.example .env
+chmod 600 .env
+vi .env
+```
+
+`.env` 至少修改以下内容：
+
+```bash
+MYSQL_ROOT_PASSWORD=<强密码>
+MYSQL_PASSWORD=<强密码>
+REDIS_PASSWORD=<强密码>
+
+WEB_HTTP_PORT=80
+WEB_HTTPS_PORT=443
+
+MAVEN_MIRROR_URL=https://maven.aliyun.com/repository/public
+NPM_REGISTRY=https://registry.npmmirror.com
+
+JAVA_OPTS="-Xms256m -Xmx512m -XX:MaxMetaspaceSize=256m -XX:+UseG1GC"
+
+WEB_BASE_URL=https://<域名>
+CORS_ALLOWED_ORIGINS=https://<域名>
+
+PLATFORM_PAYMENT_MODE=wechat
+
+# 首次创建管理员（创建成功后删除这三行）
+BOOTSTRAP_ADMIN_PHONE=13800000000
+BOOTSTRAP_ADMIN_PASSWORD=<至少8位的管理员密码>
+BOOTSTRAP_ADMIN_NICKNAME=平台管理员
+
+WX_PAY_APP_ID=<服务号/网站应用AppID>
+WX_PAY_MCH_ID=<商户号>
+WX_PAY_API_V3_KEY=<APIv3密钥>
+WX_PAY_KEY_PATH=/opt/certs/apiclient_key.pem
+WX_PAY_CERT_PATH=/opt/certs/apiclient_cert.pem
+WX_PAY_NOTIFY_URL=https://<域名>/api/pay/notify
+WX_PAY_REFUND_NOTIFY_URL=https://<域名>/api/pay/refund-notify
+WX_PAY_WEB_APP_URL=https://<域名>
+WX_PAY_TRANSFER_SCENE_ID=
+```
+
+注意：密码含 `$` 要写成 `$$`；含 `#` 或空格要用引号包住。
+
+```bash
+# 2. HTTPS 证书
+mkdir -p docker/ssl
+cp /path/to/fullchain.pem docker/ssl/fullchain.pem
+cp /path/to/privkey.pem   docker/ssl/privkey.pem
+chmod 600 docker/ssl/*.pem
+
+# 3. 微信支付商户证书（不接支付可跳过）
+cp /path/to/apiclient_key.pem  docker/certs/
+cp /path/to/apiclient_cert.pem docker/certs/
+sudo chown 10001:10001 docker/certs/*.pem
+chmod 600 docker/certs/*.pem
+```
+
+定义后续命令使用的变量：
+
+```bash
+DC="sudo docker compose -f docker-compose.yml -f docker-compose.lowmem.yml -f docker-compose.https.yml"
+```
+
+---
+
+## 四、数据库初始化与升级
+
+### 4.1 全新服务器（数据卷为空）
+
+无需手工操作，首次启动 MySQL 会自动执行 `init_schema.sql` 建表并写入 24 个游戏品类。
+
+### 4.2 已有数据库（必须执行）
+
+先确认旧容器在运行（`sudo docker ps`），然后备份并迁移：
+
+```bash
+# 备份
+$DC exec -T mysql sh -c \
+  'exec mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --databases game_companion' \
+  > backup_$(date +%F_%H%M).sql
+
+# 执行增量迁移（幂等，可重复执行；遇到重复数据会中止并报错）
+$DC exec -T mysql sh -c \
+  'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" game_companion' \
+  < server/src/main/resources/db/migration_web_launch.sql
+
+# 核对迁移结果
+$DC exec -T mysql sh -c \
+  'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" game_companion -e "SHOW TABLES; SELECT config_key,config_value FROM sys_config;"'
+```
+
+应能看到 `chat_room`、`chat_read_state` 两张新表。若 `sys_config` 里有旧的支付配置，按 1.2 节处理。
+
+---
+
+## 五、构建与启动
+
+```bash
+cd /opt/game-companion
+
+# 1. 校验配置
+$DC config -q
+
+# 2. 先构建（此时数据库/后端未启动，避免 2C2G 内存打满）
+$DC build
+
+# 3. 再启动
+$DC up -d
+
+# 4. 查看状态与日志（等待 mysql、server 健康检查通过）
+$DC ps
+$DC logs -f server
+```
+
+启动日志中应看到：
+- `✅ [WxPayService] 微信支付商户服务已加载`（配置了微信支付时）
+- `【管理员引导】已创建首个管理员 ...` 或 `已将手机号 138****0000 对应账号提升为管理员并重置密码`
+
+> 如果之前已经用旧版本启动过，`$DC up -d` 会自动用新镜像重建 server/web；构建完成后不要加 `--build`。
+
+---
+
+## 六、管理员账号
+
+### 6.1 正常初始化
+
+在 `.env` 设置 `BOOTSTRAP_ADMIN_PHONE` / `BOOTSTRAP_ADMIN_PASSWORD` 后重启后端：
+
+```bash
+$DC up -d --no-build server
+$DC logs --tail=100 server | grep 管理员引导
+```
+
+新逻辑（本次已修复）：
+- 该手机号不存在 → 创建管理员；
+- 该手机号是普通用户（例如之前误注册的 `13800000000`）→ 提升为管理员并重置为配置的密码；
+- 该手机号已经是管理员 → 跳过，不会覆盖后来修改过的密码。
+
+### 6.2 找回 / 重建管理员
+
+```bash
+# 查看当前管理员
+$DC exec -T mysql sh -c \
+  'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" game_companion -e "SELECT id,phone,nickname,role,status FROM sys_user WHERE role=9;"'
+```
+
+- 若旧管理员手机号已不可用：先降级再按 6.1 重新引导：
+
+```bash
+$DC exec -T mysql sh -c \
+  'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" game_companion -e "UPDATE sys_user SET role=1 WHERE role=9;"'
+$DC up -d --no-build server
+```
+
+- 若目标手机号已经是管理员但忘记密码：先把它降级为普通用户，再重新引导重置：
+
+```bash
+$DC exec -T mysql sh -c \
+  'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" game_companion -e "UPDATE sys_user SET role=1 WHERE phone=13800000000;"'
+$DC up -d --no-build server
+```
+
+### 6.3 初始化完成后（必做）
+
+1. 从 `.env` 删除 `BOOTSTRAP_ADMIN_PHONE`、`BOOTSTRAP_ADMIN_PASSWORD`、`BOOTSTRAP_ADMIN_NICKNAME`；
+2. 重启后端：`$DC up -d --no-build server`；
+3. 用管理员账号登录 `https://<域名>/login`，确认自动跳转到 `/admin`。
+
+---
+
+## 七、上线验收清单
+
+```bash
+# 1. 健康检查（应返回 code=200, name=PP电竞鼠）
+curl -s https://<域名>/api/health
+
+# 2. 前端页面可打开
+curl -I https://<域名>/
+
+# 3. HTTP 自动跳转 HTTPS
+curl -I http://<域名>/
+```
+
+浏览器逐项验证：
+
+- [ ] 手机号注册新用户 → 登录成功；退出后密码登录成功
+- [ ] 管理员登录 → 进入 `/admin` 大盘，审核/提现/订单/通知/设置页面可打开
+- [ ] 陪练师入驻：提交申请（上传截图/录音）→ 管理员审核通过 → 陪练师工作台可上线
+- [ ] 新增/编辑技能：游戏下拉选择正常，金额输入限制 2 位小数、范围 0.01–100000
+- [ ] 下单 → 支付：
+  - 先可用 `PLATFORM_PAYMENT_MODE=mock` 跑通全流程（不会真实扣款）
+  - 切回 `wechat` 后用真实 1 分/小额订单测试：手机浏览器走 H5 收银台，PC 走扫码；支付后订单自动变「已付款待接单」
+  - 撤单退款后，商户平台能看到退款记录，订单变「已退款」
+- [ ] 聊天：双方可收发消息；未读红点/已读数正常；断网恢复后消息自动刷新（SSE 或轮询）
+- [ ] 管理员设置页保存后，刷新仍生效；`sys_config` 中 `platform.payment-mode` 为 `wechat`
+
+---
+
+## 八、日常运维
+
+### 8.1 常用命令
+
+```bash
+DC="sudo docker compose -f docker-compose.yml -f docker-compose.lowmem.yml -f docker-compose.https.yml"
+
+$DC ps
+$DC logs -f server          # 后端日志
+$DC logs -f web             # Nginx 日志
+$DC restart server          # 只重启后端
+$DC exec web nginx -t       # 校验 Nginx 配置
+$DC exec web nginx -s reload
+$DC down                    # 停止（保留数据）
+```
+
+### 8.2 更新代码
+
+```bash
+cd /opt/game-companion
+git pull
+# 如涉及表结构变更，先备份并执行迁移（同 4.2）
+$DC build
+$DC up -d
+```
+
+### 8.3 备份
+
+```bash
+# MySQL
+$DC exec -T mysql sh -c \
+  'exec mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction game_companion' \
+  > backup_$(date +%F).sql
+
+# 上传文件（头像、截图、音频）
+sudo docker run --rm -v game-companion_uploads:/data -v "$PWD":/backup alpine \
+  tar czf /backup/uploads_$(date +%F).tar.gz -C /data .
+```
+
+### 8.4 证书续期
+
+```bash
+cp /path/to/new/fullchain.pem docker/ssl/fullchain.pem
+cp /path/to/new/privkey.pem   docker/ssl/privkey.pem
+chmod 600 docker/ssl/*.pem
+$DC exec web nginx -t && $DC exec web nginx -s reload
+```
+
+### 8.5 回滚
+
+```bash
+git log --oneline -5
+git checkout <上一个可用提交>
+$DC build && $DC up -d
+```
+
+### 8.6 清理登录限流
+
+```bash
+$DC exec redis sh -c 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning --scan --pattern "auth:login:*" | xargs -r redis-cli -a "$REDIS_PASSWORD" --no-auth-warning del'
+```
+
+---
+
+## 九、常见故障速查
+
+| 现象 | 原因 | 处理 |
+| :--- | :--- | :--- |
+| `curl http://127.0.0.1/api/health` 成功但浏览器 502 | 宿主机 Nginx 抢占了 80/443，或指向了别的后端 | 停掉宿主机 Nginx，或让宿主机反代到 `127.0.0.1:8080` 并正确传 `X-Forwarded-*` |
+| 注册/登录 POST 返回 403 | `CORS_ALLOWED_ORIGINS` 未包含浏览器地址栏 Origin，或代理没传 `X-Forwarded-Port/Proto` | 把实际 Origin 加入 `.env` 的 `CORS_ALLOWED_ORIGINS` 并重启 server；检查 Nginx 配置是否最新 |
+| 日志 `系统已存在管理员，跳过初始化` | 旧版引导逻辑 | 已修复；拉取新代码后按第六节处理 |
+| 登录提示密码错误 | 账号密码不匹配 / 被限流 | 按 6.2 重置；按 8.6 清限流；确认 `sys_user.status=1` |
+| `docker compose up` 卡住、SSH 断开 | 2C2G 构建时内存耗尽 | 加 swap；先 `build` 再 `up -d`；使用 lowmem 覆盖；必要时本地构建后 `docker save/load` |
+| 拉取镜像超时 | Docker Hub 不可达 | 配置 `registry-mirrors` 或 Docker 代理，见第二节 |
+| 支付报「商户号未配置」/「商户参数不完整」 | `.env` 微信参数为空，或被 `sys_config` 空值/旧值覆盖 | 检查 `.env` 与 `sys_config`，重启 server；日志确认 `WxPayService` 已加载 |
+| H5 支付下单失败 | AppID 未开通 H5 支付，或 H5 域名未在商户平台配置 | 商户平台配置 H5 支付域名并确保与 `WX_PAY_WEB_APP_URL` 一致 |
+| 上传文件 404 | `uploads` 卷丢失或 Nginx 未代理 `/api/` | 检查 `docker volume ls` 与 `nginx.conf` 的 `/api/` 代理 |
+| 聊天不实时 | SSE 被中间代理缓冲 | 确认 `/api/chat/stream` 已设置 `proxy_buffering off`；前端仍有 5 秒轮询兜底 |
+| 启动报 `Table 'chat_room' doesn't exist` | 存量库未执行迁移 | 执行 4.2 迁移脚本后重启 server |
+
+---
+
+## 十、与旧部署文档的关系
+
+- 更详细的设计说明、HTTPS 覆盖、镜像加速、离线导入、证书自动续期见 `README.md` 第 5 节。
+- 本文档补充了本次修复项、存量库迁移顺序、管理员找回与上线验收步骤；两者冲突时以本文档为准。

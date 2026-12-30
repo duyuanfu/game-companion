@@ -137,5 +137,7 @@ wx:
     certPath: ${WX_PAY_CERT_PATH:classpath:cert/apiclient_cert.pem}
     # 支付结果异步回调地址（需公网可达）
     notify-url: ${WX_PAY_NOTIFY_URL:}
+    # 退款结果异步回调地址（可选，需公网可达；留空则不上送 notify_url）
+    refund-notify-url: ${WX_PAY_REFUND_NOTIFY_URL:}
     # 商家转账到零钱的经营场景 ID
     transfer-scene-id: ${WX_PAY_TRANSFER_SCENE_ID:}

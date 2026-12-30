@@ -4,6 +4,7 @@ import com.game.companion.common.config.WxPayServiceProvider;
 import com.game.companion.modules.order.service.CompanionOrderService;
 import com.github.binarywang.wxpay.bean.notify.SignatureHeader;
 import com.github.binarywang.wxpay.bean.notify.WxPayNotifyV3Result;
+import com.github.binarywang.wxpay.bean.notify.WxPayRefundNotifyV3Result;
 import com.github.binarywang.wxpay.service.WxPayService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -84,6 +85,55 @@ public class PayNotifyController {
             return fail("PROCESS_FAILED");
         }
 
+        return success();
+    }
+
+    /**
+     * 微信支付 V3 退款结果异步通知。
+     *
+     * <p>退款发起时业务侧已依据同步应答（SUCCESS/PROCESSING）完成订单与流水冲正，
+     * 本接口只做验签解密与结果记录，出现非 SUCCESS 状态时打印告警便于人工核对。</p>
+     */
+    @PostMapping(value = "/refund-notify", produces = MediaType.APPLICATION_JSON_VALUE)
+    public String notifyRefundResult(
+            @RequestBody String body,
+            @RequestHeader(value = "Wechatpay-Timestamp", required = false) String timestamp,
+            @RequestHeader(value = "Wechatpay-Nonce", required = false) String nonce,
+            @RequestHeader(value = "Wechatpay-Signature", required = false) String signature,
+            @RequestHeader(value = "Wechatpay-Serial", required = false) String serial) {
+
+        WxPayService wxPayService = wxPayServiceProvider.getWxPayService();
+        if (wxPayService == null) {
+            log.error("【微信退款回调】商户服务未配置，无法处理回调");
+            return fail("MERCHANT_NOT_CONFIGURED");
+        }
+        if (timestamp == null || nonce == null || signature == null || serial == null) {
+            log.warn("【微信退款回调】缺少验签请求头，拒绝处理");
+            return fail("MISSING_SIGNATURE_HEADERS");
+        }
+
+        WxPayRefundNotifyV3Result notifyResult;
+        try {
+            SignatureHeader signatureHeader = new SignatureHeader(timestamp, nonce, signature, serial);
+            notifyResult = wxPayService.parseRefundNotifyV3Result(body, signatureHeader);
+        } catch (Exception e) {
+            log.error("【微信退款回调】验签/解密失败: {}", e.getMessage());
+            return fail("SIGNATURE_VERIFY_FAILED");
+        }
+
+        if (notifyResult == null || notifyResult.getResult() == null) {
+            log.error("【微信退款回调】回调内容解析为空");
+            return fail("EMPTY_NOTIFY_RESULT");
+        }
+
+        WxPayRefundNotifyV3Result.DecryptNotifyResult result = notifyResult.getResult();
+        if ("SUCCESS".equalsIgnoreCase(result.getRefundStatus())) {
+            log.info("【微信退款回调】退款成功: orderSn={}, outRefundNo={}, refundId={}, successTime={}",
+                    result.getOutTradeNo(), result.getOutRefundNo(), result.getRefundId(), result.getSuccessTime());
+        } else {
+            log.warn("【微信退款回调】退款未成功，请人工核对: orderSn={}, outRefundNo={}, status={}",
+                    result.getOutTradeNo(), result.getOutRefundNo(), result.getRefundStatus());
+        }
         return success();
     }
 
